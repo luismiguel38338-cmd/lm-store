@@ -19,4 +19,9 @@ class SettingsStore(context: Context) {
     var wifiOnly: Boolean
         get() = prefs.getBoolean("solo_wifi", false)
         set(v) { prefs.edit().putBoolean("solo_wifi", v).apply() }
+
+    /** Descargar las actualizaciones sola para dejarlas listas (la instalación siempre la confirma el usuario). */
+    var autoDownload: Boolean
+        get() = prefs.getBoolean("descarga_auto", true)
+        set(v) { prefs.edit().putBoolean("descarga_auto", v).apply() }
 }

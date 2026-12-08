@@ -4,6 +4,8 @@ import android.app.Application
 import android.content.pm.PackageManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.lmproduce.lmstore.download.DownloadStarter
+import com.lmproduce.lmstore.download.NetworkUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -31,13 +33,33 @@ data class AppUiState(
 
 class StoreViewModel(application: Application) : AndroidViewModel(application) {
 
+    private val cache = CatalogCache(application)
+
     private val _apps = MutableStateFlow(CATALOG.map { AppUiState(it) })
     val apps: StateFlow<List<AppUiState>> = _apps.asStateFlow()
 
     private val _loading = MutableStateFlow(false)
     val loading: StateFlow<Boolean> = _loading.asStateFlow()
 
+    /** true cuando se muestra el catálogo guardado porque la red falló. */
+    private val _offlineNotice = MutableStateFlow(false)
+    val offlineNotice: StateFlow<Boolean> = _offlineNotice.asStateFlow()
+
     private var loadedOnce = false
+
+    init {
+        // Mostrar enseguida la última información guardada, sin esperar a la red.
+        val cached = cache.load()
+        if (cached.isNotEmpty()) {
+            _apps.value = CATALOG.map { app ->
+                AppUiState(
+                    app = app,
+                    release = cached[app.repo]?.let { ReleaseState.Ok(it) } ?: ReleaseState.Idle,
+                    installedVersion = installedVersion(app.pkg)
+                )
+            }
+        }
+    }
 
     /** Versión instalada real de un paquete, o null si no está instalado. */
     fun installedVersion(pkg: String): String? {
@@ -54,7 +76,8 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
     fun refresh() {
         viewModelScope.launch {
             _loading.value = true
-            val results = withContext(Dispatchers.IO) {
+            val previous = _apps.value.associateBy { it.app.pkg }
+            val fetched = withContext(Dispatchers.IO) {
                 CATALOG.map { app ->
                     async {
                         AppUiState(
@@ -65,10 +88,41 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }.awaitAll()
             }
-            _apps.value = results
+            val anyOk = fetched.any { it.release is ReleaseState.Ok }
+            // Si una app falla pero ya teníamos datos buenos (red o caché), se conservan.
+            val merged = fetched.map { f ->
+                val prev = previous[f.app.pkg]
+                if (f.release is ReleaseState.Error && prev?.release is ReleaseState.Ok) {
+                    f.copy(release = prev.release)
+                } else {
+                    f
+                }
+            }
+            _apps.value = merged
+            val okInfos = merged.mapNotNull { s ->
+                (s.release as? ReleaseState.Ok)?.let { s.app.repo to it.info }
+            }.toMap()
+            if (okInfos.isNotEmpty()) cache.save(okInfos)
+            // Sin ningún dato fresco pero con información guardada: aviso de sin conexión.
+            _offlineNotice.value = !anyOk && okInfos.isNotEmpty()
             _loading.value = false
             loadedOnce = true
+            maybeAutoDownload(merged)
         }
+    }
+
+    /**
+     * Descarga automática al abrir la tienda: si el ajuste está activo (y el de
+     * «Solo WiFi» lo permite), las actualizaciones quedan descargadas y listas.
+     * Instalarlas siempre requiere el toque final del usuario en el instalador.
+     */
+    private fun maybeAutoDownload(states: List<AppUiState>) {
+        val ctx = getApplication<Application>()
+        val settings = SettingsStore(ctx)
+        if (!settings.autoDownload) return
+        if (settings.wifiOnly && !NetworkUtils.isWifiConnected(ctx)) return
+        states.filter { it.action == AppUiState.Action.ACTUALIZAR }
+            .forEach { DownloadStarter.startAuto(ctx, it) }
     }
 
     /** Al volver a la tienda (p. ej. tras instalar), refresca solo el estado de instalación. */
