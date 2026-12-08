@@ -35,6 +35,7 @@ import com.lmproduce.lmstore.download.DownloadProgress
 import com.lmproduce.lmstore.download.Phase
 import com.lmproduce.lmstore.ui.components.AppIconBox
 import com.lmproduce.lmstore.ui.components.AppRow
+import com.lmproduce.lmstore.ui.components.ForcedStoreUpdateCard
 import com.lmproduce.lmstore.ui.components.StateButton
 import com.lmproduce.lmstore.ui.theme.LmCard
 import com.lmproduce.lmstore.ui.theme.LmMuted
@@ -47,6 +48,8 @@ fun UpdatesScreen(
     loading: Boolean = false,
     offlineNotice: Boolean = false,
     autoDownload: Boolean = false,
+    forcedState: AppUiState? = null,
+    forcedMessage: String = "",
     downloads: Map<String, DownloadProgress> = emptyMap(),
     onInstall: (AppUiState) -> Unit,
     onOpenApp: (AppUiState) -> Unit,
@@ -98,6 +101,18 @@ fun UpdatesScreen(
                 else "Actualizaciones automáticas: DESACTIVADAS — actívalas en Ajustes.",
                 color = LmMuted, fontSize = 13.sp
             )
+        }
+
+        if (forcedState != null) {
+            item {
+                ForcedStoreUpdateCard(
+                    state = forcedState,
+                    mensaje = forcedMessage,
+                    progress = downloads[forcedState.app.pkg],
+                    onInstall = onInstall,
+                    onInstallFile = onInstallFile
+                )
+            }
         }
 
         if (offlineNotice) {

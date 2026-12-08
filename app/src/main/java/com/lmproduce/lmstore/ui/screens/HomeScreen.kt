@@ -39,8 +39,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lmproduce.lmstore.data.AppUiState
+import com.lmproduce.lmstore.download.DownloadProgress
 import com.lmproduce.lmstore.ui.components.AppIconBox
 import com.lmproduce.lmstore.ui.components.AppRow
+import com.lmproduce.lmstore.ui.components.ForcedStoreUpdateCard
+import com.lmproduce.lmstore.ui.components.OwnerMessageBanner
 import com.lmproduce.lmstore.ui.components.StateButton
 import com.lmproduce.lmstore.ui.theme.LmCard
 import com.lmproduce.lmstore.ui.theme.LmMuted
@@ -52,11 +55,16 @@ fun HomeScreen(
     apps: List<AppUiState>,
     loading: Boolean,
     offlineNotice: Boolean = false,
+    ownerMessage: String = "",
+    forcedState: AppUiState? = null,
+    forcedMessage: String = "",
+    forcedProgress: DownloadProgress? = null,
     onSearchClick: () -> Unit,
     onInstall: (AppUiState) -> Unit,
     onOpenApp: (AppUiState) -> Unit,
     onOpenDetail: (AppUiState) -> Unit,
-    onRetry: () -> Unit
+    onRetry: () -> Unit,
+    onInstallFile: (AppUiState, String) -> Unit = { s, _ -> onInstall(s) }
 ) {
     val featured = apps.firstOrNull { it.app.featured }
     val rest = apps.filter { !it.app.featured }
@@ -100,6 +108,22 @@ fun HomeScreen(
                 Spacer(Modifier.width(10.dp))
                 Text("Buscar aplicaciones", color = LmMuted, fontSize = 15.sp)
             }
+        }
+
+        if (forcedState != null) {
+            item {
+                ForcedStoreUpdateCard(
+                    state = forcedState,
+                    mensaje = forcedMessage,
+                    progress = forcedProgress,
+                    onInstall = onInstall,
+                    onInstallFile = onInstallFile
+                )
+            }
+        }
+
+        if (ownerMessage.isNotBlank()) {
+            item { OwnerMessageBanner(ownerMessage) }
         }
 
         if (offlineNotice) {
