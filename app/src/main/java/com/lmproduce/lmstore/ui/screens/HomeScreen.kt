@@ -25,9 +25,11 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,10 +46,12 @@ import com.lmproduce.lmstore.ui.theme.LmCard
 import com.lmproduce.lmstore.ui.theme.LmMuted
 import com.lmproduce.lmstore.ui.theme.LmRed
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     apps: List<AppUiState>,
     loading: Boolean,
+    offlineNotice: Boolean = false,
     onSearchClick: () -> Unit,
     onInstall: (AppUiState) -> Unit,
     onOpenApp: (AppUiState) -> Unit,
@@ -57,6 +61,11 @@ fun HomeScreen(
     val featured = apps.firstOrNull { it.app.featured }
     val rest = apps.filter { !it.app.featured }
 
+    PullToRefreshBox(
+        isRefreshing = loading,
+        onRefresh = onRetry,
+        modifier = Modifier.fillMaxSize()
+    ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -93,6 +102,22 @@ fun HomeScreen(
             }
         }
 
+        if (offlineNotice) {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = LmCard),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text(
+                        "📡 Sin conexión: mostrando la última información guardada",
+                        color = LmMuted, fontSize = 13.sp,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                    )
+                }
+            }
+        }
+
         if (loading && apps.all { it.release is com.lmproduce.lmstore.data.ReleaseState.Loading }) {
             item {
                 Column(
@@ -116,7 +141,7 @@ fun HomeScreen(
                 ) {
                     Column(Modifier.padding(18.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            AppIconBox(featured.app, size = 64)
+                            AppIconBox(featured, size = 64)
                             Spacer(Modifier.width(14.dp))
                             Column {
                                 Text(featured.app.name, fontSize = 21.sp, fontWeight = FontWeight.Bold)
@@ -149,5 +174,6 @@ fun HomeScreen(
         }
 
         item { Spacer(Modifier.height(16.dp)) }
+    }
     }
 }
