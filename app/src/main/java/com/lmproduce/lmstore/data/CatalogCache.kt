@@ -58,13 +58,27 @@ class CatalogCache(context: Context) {
                     }
                 )
             }
-            prefs.edit().putString(KEY, root.toString()).apply()
+            prefs.edit()
+                .putString(KEY, root.toString())
+                .putLong(KEY_TIME, System.currentTimeMillis())
+                .apply()
         } catch (e: Exception) {
             // Si la caché falla, la tienda sigue funcionando con la red.
         }
     }
 
+    /**
+     * Cuándo se guardó la caché actual (epoch ms), o 0 si nunca se guardó.
+     * Las cachés de versiones anteriores no traen la marca y cuentan como viejas.
+     */
+    fun savedAt(): Long = try {
+        prefs.getLong(KEY_TIME, 0L)
+    } catch (e: Exception) {
+        0L
+    }
+
     private companion object {
         const val KEY = "catalogo_json"
+        const val KEY_TIME = "catalogo_guardado_en"
     }
 }

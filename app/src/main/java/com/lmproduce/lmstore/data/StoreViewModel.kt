@@ -7,8 +7,6 @@ import androidx.lifecycle.viewModelScope
 import com.lmproduce.lmstore.download.DownloadStarter
 import com.lmproduce.lmstore.download.NetworkUtils
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -76,7 +74,10 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** Recarga el catálogo completo desde GitHub y el estado de instalación. */
+    /**
+     * Recarga el catálogo: primero el canal propio de la página (una sola
+     * petición para todas las apps) y GitHub solo como respaldo por app.
+     */
     fun refresh() {
         viewModelScope.launch {
             _loading.value = true
@@ -84,15 +85,15 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
             val fetched = withContext(Dispatchers.IO) {
                 // En el mismo momento del refresco se consulta el control remoto del dueño.
                 _remoteConfig.value = RemoteConfig.fetch(getApplication())
+                val states = CatalogChannel.fetchStates()
                 CATALOG.map { app ->
-                    async {
-                        AppUiState(
-                            app = app,
-                            release = GitHubApi.fetchLatest(GITHUB_OWNER, app.repo),
-                            installedVersion = installedVersion(app.pkg)
-                        )
-                    }
-                }.awaitAll()
+                    AppUiState(
+                        app = app,
+                        release = states[app.repo]
+                            ?: ReleaseState.Error("Sin conexión. Revisa tu internet y toca Reintentar."),
+                        installedVersion = installedVersion(app.pkg)
+                    )
+                }
             }
             val anyOk = fetched.any { it.release is ReleaseState.Ok }
             // Si una app falla pero ya teníamos datos buenos (red o caché), se conservan.
@@ -108,9 +109,15 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
             val okInfos = merged.mapNotNull { s ->
                 (s.release as? ReleaseState.Ok)?.let { s.app.repo to it.info }
             }.toMap()
-            if (okInfos.isNotEmpty()) cache.save(okInfos)
-            // Sin ningún dato fresco pero con información guardada: aviso de sin conexión.
-            _offlineNotice.value = !anyOk && okInfos.isNotEmpty()
+            // La caché solo se renueva cuando llegó información fresca de verdad:
+            // así su marca de tiempo refleja la antigüedad real de los datos.
+            if (anyOk) cache.save(okInfos)
+            // Aviso «sin conexión» solo si fallaron AMBAS fuentes (canal y
+            // GitHub) y no hay datos guardados recientes que mostrar en silencio.
+            val savedAt = cache.savedAt()
+            val cacheStale = savedAt == 0L ||
+                System.currentTimeMillis() - savedAt > OFFLINE_STALE_MS
+            _offlineNotice.value = !anyOk && (okInfos.isEmpty() || cacheStale)
             _loading.value = false
             loadedOnce = true
             maybeAutoDownload(merged)
@@ -142,4 +149,9 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
 
     val updatesCount: Int
         get() = _apps.value.count { it.action == AppUiState.Action.ACTUALIZAR }
+
+    private companion object {
+        /** Pasadas 24 h sin un refresco bueno, la caché ya cuenta como vieja. */
+        const val OFFLINE_STALE_MS = 24 * 60 * 60 * 1000L
+    }
 }
