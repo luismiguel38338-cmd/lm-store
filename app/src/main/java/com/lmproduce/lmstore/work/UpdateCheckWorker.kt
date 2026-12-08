@@ -16,12 +16,18 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.lmproduce.lmstore.MainActivity
 import com.lmproduce.lmstore.R
+import com.lmproduce.lmstore.data.AppUiState
 import com.lmproduce.lmstore.data.CATALOG
 import com.lmproduce.lmstore.data.GITHUB_OWNER
 import com.lmproduce.lmstore.data.GitHubApi
 import com.lmproduce.lmstore.data.ReleaseState
 import com.lmproduce.lmstore.data.SettingsStore
 import com.lmproduce.lmstore.data.compareVersions
+import com.lmproduce.lmstore.download.DownloadCenter
+import com.lmproduce.lmstore.download.DownloadRequest
+import com.lmproduce.lmstore.download.DownloadService
+import com.lmproduce.lmstore.download.DownloadStarter
+import com.lmproduce.lmstore.download.NetworkUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
@@ -41,11 +47,52 @@ class UpdateCheckWorker(context: Context, params: WorkerParameters) : CoroutineW
                     @Suppress("DEPRECATION")
                     applicationContext.packageManager.getPackageInfo(app.pkg, 0).versionName
                 } catch (e: PackageManager.NameNotFoundException) { null }
-                if (installed != null && compareVersions(info.version, installed) > 0) app.name else null
+                if (installed != null && compareVersions(info.version, installed) > 0) app to info else null
+            }
+        }
+        if (updates.isEmpty()) return Result.success()
+
+        // Descarga automática: deja los APK listos respetando «Solo Wi-Fi».
+        // La instalación NUNCA es silenciosa: Android pide el toque final del usuario.
+        var autoEnMarcha = false
+        if (settings.autoDownload) {
+            val bloqueadoPorWifi = settings.wifiOnly && !NetworkUtils.isWifiConnected(applicationContext)
+            if (!bloqueadoPorWifi) {
+                var algunaEncolada = false
+                updates.forEach { (app, info) ->
+                    val state = AppUiState(app = app, release = ReleaseState.Ok(info))
+                    if (DownloadStarter.readyFile(applicationContext, state) == null) {
+                        DownloadCenter.enqueue(
+                            DownloadRequest(
+                                pkg = app.pkg,
+                                appName = app.name,
+                                version = info.version,
+                                url = info.apkUrl,
+                                fileName = info.apkName,
+                                auto = true,
+                                localName = DownloadStarter.autoLocalName(app.pkg, info.version, info.apkName)
+                            )
+                        )
+                        algunaEncolada = true
+                    }
+                }
+                if (algunaEncolada) {
+                    try {
+                        DownloadService.start(applicationContext)
+                        autoEnMarcha = true
+                    } catch (e: Exception) {
+                        // Android puede impedir arrancar el servicio con la app cerrada;
+                        // en ese caso queda el aviso normal y la descarga se hará al abrir la tienda.
+                        autoEnMarcha = false
+                    }
+                } else {
+                    autoEnMarcha = true // todo ya estaba descargado y listo
+                }
             }
         }
 
-        if (updates.isNotEmpty() && settings.notifyUpdates) notify(updates)
+        // Si la descarga automática no va a avisar por su cuenta, se avisa como siempre.
+        if (!autoEnMarcha && settings.notifyUpdates) notify(updates.map { it.first.name })
         return Result.success()
     }
 
