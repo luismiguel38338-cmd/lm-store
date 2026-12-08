@@ -66,7 +66,12 @@ private fun notificationSettingsIntent(context: Context): Intent =
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
 @Composable
-fun SettingsScreen(settings: SettingsStore) {
+fun SettingsScreen(
+    settings: SettingsStore,
+    checkResult: String = "",
+    checking: Boolean = false,
+    onCheckNow: () -> Unit = {}
+) {
     val context = LocalContext.current
     var autoCheck by remember { mutableStateOf(settings.autoCheck) }
     var autoDownload by remember { mutableStateOf(settings.autoDownload) }
@@ -234,6 +239,17 @@ fun SettingsScreen(settings: SettingsStore) {
         Spacer(Modifier.height(6.dp))
         Text("Fuente oficial: página de LM Produce y GitHub", fontSize = 14.sp)
         Text("Aplicaciones verificadas: 5", fontSize = 14.sp)
+        Spacer(Modifier.height(10.dp))
+        Button(
+            onClick = onCheckNow,
+            enabled = !checking,
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.buttonColors(containerColor = LmRed)
+        ) { Text(if (checking) "Comprobando…" else "Buscar actualizaciones ahora") }
+        if (checkResult.isNotBlank()) {
+            Spacer(Modifier.height(6.dp))
+            Text(checkResult, color = LmMuted, fontSize = 13.sp)
+        }
         Spacer(Modifier.height(10.dp))
         Button(
             onClick = {

@@ -17,6 +17,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -198,6 +199,16 @@ fun UpdatesScreen(
                             modifier = Modifier.fillMaxWidth(),
                             colors = ButtonDefaults.buttonColors(containerColor = LmRed)
                         ) { Text("INSTALAR ACTUALIZACIÓN", fontWeight = FontWeight.Bold) }
+                    }
+                    if (progreso != null &&
+                        (progreso.phase == Phase.ERROR || progreso.phase == Phase.CANCELADO ||
+                            progreso.phase == Phase.ESPERANDO_WIFI)
+                    ) {
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedButton(
+                            onClick = { onInstall(state) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("REINTENTAR DESCARGA", fontWeight = FontWeight.Bold, color = LmRed) }
                     }
                 }
             }

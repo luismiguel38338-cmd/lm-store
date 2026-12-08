@@ -66,18 +66,18 @@ fun DownloadScreen(
             colors = CardDefaults.cardColors(containerColor = LmCard),
             shape = RoundedCornerShape(18.dp)
         ) {
-            Column(Modifier.padding(18.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    AppIconBox(state.app, size = 56)
-                    Spacer(Modifier.width(12.dp))
-                    Column {
-                        Text(state.app.name, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                        Text(
-                            progress?.version ?: (state.release as? com.lmproduce.lmstore.data.ReleaseState.Ok)?.info?.version ?: "",
-                            color = LmMuted, fontSize = 13.sp
-                        )
-                    }
-                }
+            Column(
+                Modifier.padding(18.dp).fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                // Icono GRANDE de la app que se está descargando, bien visible arriba.
+                AppIconBox(state, size = 96)
+                Spacer(Modifier.height(12.dp))
+                Text(state.app.name, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    progress?.version ?: (state.release as? com.lmproduce.lmstore.data.ReleaseState.Ok)?.info?.version ?: "",
+                    color = LmMuted, fontSize = 13.sp
+                )
                 Spacer(Modifier.height(18.dp))
 
                 when (progress?.phase) {
