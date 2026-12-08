@@ -15,6 +15,7 @@ import androidx.core.content.ContextCompat
 import com.lmproduce.lmstore.R
 import com.lmproduce.lmstore.data.SettingsStore
 import com.lmproduce.lmstore.install.Installer
+import com.lmproduce.lmstore.work.Notifier
 import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -267,16 +268,20 @@ class DownloadService : Service() {
 
     /** Aviso de descarga automática terminada: el APK quedó listo; instalarlo es toque del usuario. */
     private fun notifyReady(req: DownloadRequest, file: File) {
-        ensureChannel()
+        // Es una novedad: se avisa con sonido por el canal de novedades,
+        // solo si el usuario mantiene activadas las notificaciones de novedades.
+        if (!SettingsStore(this).notifyUpdates) return
+        Notifier.ensureChannel(this)
         val installIntent = Installer.installIntent(this, file)
         val pending = PendingIntent.getActivity(
             this, req.pkg.hashCode(), installIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val notif: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
+        val notif: Notification = NotificationCompat.Builder(this, Notifier.CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle("Actualización lista para instalar")
             .setContentText("${req.appName} ${req.version} ya se descargó. Toca para instalar.")
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setContentIntent(pending)
             .setAutoCancel(true)
             .build()
