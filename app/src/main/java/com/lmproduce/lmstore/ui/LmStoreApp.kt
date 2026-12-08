@@ -43,6 +43,7 @@ import androidx.navigation.compose.rememberNavController
 import com.lmproduce.lmstore.data.AppUiState
 import com.lmproduce.lmstore.data.SettingsStore
 import com.lmproduce.lmstore.data.StoreViewModel
+import com.lmproduce.lmstore.data.compareVersions
 import com.lmproduce.lmstore.download.DownloadCenter
 import com.lmproduce.lmstore.download.DownloadStarter
 import com.lmproduce.lmstore.install.Installer
@@ -64,6 +65,7 @@ fun LmStoreApp() {
     val apps by vm.apps.collectAsState()
     val loading by vm.loading.collectAsState()
     val offlineNotice by vm.offlineNotice.collectAsState()
+    val remote by vm.remoteConfig.collectAsState()
     val downloads by DownloadCenter.states.collectAsState()
     val navController = rememberNavController()
 
@@ -171,6 +173,24 @@ fun LmStoreApp() {
     val currentRoute = backStack?.destination?.route
     val updatesCount = apps.count { it.action == AppUiState.Action.ACTUALIZAR }
 
+    // Control remoto del dueño: actualización obligatoria de la propia tienda.
+    // Solo aparece si él activó «forzar», la versión instalada es menor que la
+    // que él marcó y GitHub ya publicó una versión más nueva de la tienda.
+    val ownState = apps.firstOrNull { it.app.repo == "lm-store" }
+    val ownInstalled = ownState?.installedVersion
+    val forcedState = if (
+        remote.forzar &&
+        remote.ultimaVersion.isNotBlank() &&
+        ownState != null &&
+        ownInstalled != null &&
+        compareVersions(remote.ultimaVersion, ownInstalled) > 0 &&
+        ownState.action == AppUiState.Action.ACTUALIZAR
+    ) {
+        ownState
+    } else {
+        null
+    }
+
     Scaffold(
         bottomBar = {
             NavigationBar {
@@ -209,11 +229,16 @@ fun LmStoreApp() {
                     apps = apps,
                     loading = loading,
                     offlineNotice = offlineNotice,
+                    ownerMessage = remote.mensaje,
+                    forcedState = forcedState,
+                    forcedMessage = remote.mensaje,
+                    forcedProgress = forcedState?.let { downloads[it.app.pkg] },
                     onSearchClick = { navController.navigate("buscar") },
                     onInstall = ::onInstall,
                     onOpenApp = ::onOpenApp,
                     onOpenDetail = { navController.navigate("detalle/${it.app.pkg}") },
-                    onRetry = { vm.refresh() }
+                    onRetry = { vm.refresh() },
+                    onInstallFile = { _, path -> onInstallFile(path) }
                 )
             }
             composable("buscar") {
@@ -231,6 +256,8 @@ fun LmStoreApp() {
                     loading = loading,
                     offlineNotice = offlineNotice,
                     autoDownload = settings.autoDownload,
+                    forcedState = forcedState,
+                    forcedMessage = remote.mensaje,
                     downloads = downloads,
                     onInstall = ::onInstall,
                     onOpenApp = ::onOpenApp,
