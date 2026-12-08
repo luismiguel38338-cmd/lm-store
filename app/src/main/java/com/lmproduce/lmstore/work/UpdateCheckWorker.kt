@@ -21,6 +21,7 @@ import com.lmproduce.lmstore.data.CATALOG
 import com.lmproduce.lmstore.data.GITHUB_OWNER
 import com.lmproduce.lmstore.data.GitHubApi
 import com.lmproduce.lmstore.data.ReleaseState
+import com.lmproduce.lmstore.data.RemoteConfig
 import com.lmproduce.lmstore.data.SettingsStore
 import com.lmproduce.lmstore.data.compareVersions
 import com.lmproduce.lmstore.download.DownloadCenter
@@ -38,6 +39,16 @@ class UpdateCheckWorker(context: Context, params: WorkerParameters) : CoroutineW
     override suspend fun doWork(): Result {
         val settings = SettingsStore(applicationContext)
         if (!settings.autoCheck) return Result.success()
+
+        // Best effort: refresca el control remoto del dueño (mensaje / forzar)
+        // para que la tienda ya lo tenga guardado al abrirla. Nunca falla el trabajo.
+        withContext(Dispatchers.IO) {
+            try {
+                RemoteConfig.fetch(applicationContext)
+            } catch (e: Exception) {
+                // Sin conexión o JSON inválido: se conserva la copia guardada.
+            }
+        }
 
         val updates = withContext(Dispatchers.IO) {
             CATALOG.mapNotNull { app ->
