@@ -1,5 +1,9 @@
 package com.lmproduce.lmstore.ui.components
 
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,6 +33,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -44,6 +50,7 @@ import com.lmproduce.lmstore.ui.theme.LmMuted
 import com.lmproduce.lmstore.ui.theme.LmRed
 import java.text.SimpleDateFormat
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 /** Icono y color de marca de cada app del catálogo. */
 fun appVisual(app: CatalogApp): Pair<Color, ImageVector> = when (app.pkg) {
@@ -66,6 +73,61 @@ fun AppIconBox(app: CatalogApp, size: Int = 52) {
     ) {
         Icon(icon, contentDescription = app.name, tint = Color.White, modifier = Modifier.size((size * 0.55f).dp))
     }
+}
+
+/** Caché en memoria de los iconos reales de las apps instaladas (evita tirones al desplazar). */
+object InstalledIcons {
+    private val cache = ConcurrentHashMap<String, ImageBitmap>()
+
+    fun get(context: Context, pkg: String): ImageBitmap? {
+        cache[pkg]?.let { return it }
+        val bmp = try {
+            val drawable = context.packageManager.getApplicationIcon(pkg)
+            var w = drawable.intrinsicWidth.takeIf { it > 0 } ?: 96
+            var h = drawable.intrinsicHeight.takeIf { it > 0 } ?: 96
+            // Limitar el tamaño para no gastar memoria de más.
+            val maxSide = 192
+            if (w > maxSide || h > maxSide) {
+                val scale = maxSide.toFloat() / maxOf(w, h)
+                w = (w * scale).toInt().coerceAtLeast(1)
+                h = (h * scale).toInt().coerceAtLeast(1)
+            }
+            val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            drawable.setBounds(0, 0, w, h)
+            drawable.draw(canvas)
+            bitmap.asImageBitmap()
+        } catch (e: Exception) {
+            null
+        }
+        if (bmp != null) cache[pkg] = bmp
+        return bmp
+    }
+}
+
+/**
+ * Icono de una app del catálogo según su estado: si está instalada se muestra
+ * su icono real del teléfono; si no, el icono de marca de siempre.
+ */
+@Composable
+fun AppIconBox(state: AppUiState, size: Int = 52) {
+    if (state.installedVersion != null) {
+        val context = LocalContext.current
+        val realIcon = androidx.compose.runtime.remember(state.app.pkg) {
+            InstalledIcons.get(context, state.app.pkg)
+        }
+        if (realIcon != null) {
+            Image(
+                bitmap = realIcon,
+                contentDescription = state.app.name,
+                modifier = Modifier
+                    .size(size.dp)
+                    .clip(RoundedCornerShape(14.dp))
+            )
+            return
+        }
+    }
+    AppIconBox(state.app, size)
 }
 
 /** Botón de estado real: INSTALAR / ACTUALIZAR / ABRIR / Instalada / Reintentar. */
@@ -135,7 +197,7 @@ fun AppRow(
             modifier = Modifier.padding(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            AppIconBox(state.app)
+            AppIconBox(state)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
