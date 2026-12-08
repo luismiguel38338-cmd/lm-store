@@ -8,6 +8,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
@@ -121,7 +122,10 @@ class DownloadService : Service() {
         val file = File(apkDir(), req.localName)
         if (file.exists()) file.delete()
 
-        startForegroundWith(progress.percent, req.appName, indeterminate = true)
+        // Icono grande de las notificaciones: el de la app que se está bajando.
+        val iconBmp = AppIconProvider.bitmapFor(this, req.pkg, req.appName)
+
+        startForegroundWith(progress.percent, req.appName, indeterminate = true, icon = iconBmp)
 
         val request = Request.Builder().url(req.url).header("User-Agent", "LM-Store-Android").build()
         val call = client.newCall(request)
@@ -162,7 +166,7 @@ class DownloadService : Service() {
                                 bytesPerSec = speed, phase = Phase.DESCARGANDO
                             )
                             DownloadCenter.update(progress)
-                            startForegroundWith(pct, req.appName, indeterminate = total <= 0)
+                            startForegroundWith(pct, req.appName, indeterminate = total <= 0, icon = iconBmp)
                             lastUi = now
                         }
                     }
@@ -170,6 +174,15 @@ class DownloadService : Service() {
                 // Verificación: el tamaño descargado debe coincidir con el anunciado.
                 if (total > 0 && file.length() != total) {
                     throw Exception("La descarga quedó incompleta (${file.length()} de $total bytes).")
+                }
+                // Verificación de integridad contra el tamaño oficial del catálogo:
+                // si no coincide, el archivo no es de fiar y se descarta (el catch
+                // lo borra y deja el estado en ERROR con su botón de reintento).
+                if (req.expectedSize > 0 && file.length() != req.expectedSize) {
+                    throw Exception(
+                        "El archivo descargado no coincide con el tamaño oficial de la aplicación " +
+                            "(${file.length()} de ${req.expectedSize} bytes). Se borró por seguridad; toca Reintentar."
+                    )
                 }
                 progress = progress.copy(
                     percent = 100, downloaded = file.length(),
@@ -232,16 +245,17 @@ class DownloadService : Service() {
         }
     }
 
-    private fun startForegroundWith(percent: Int, appName: String, indeterminate: Boolean) {
+    private fun startForegroundWith(percent: Int, appName: String, indeterminate: Boolean, icon: Bitmap? = null) {
         ensureChannel()
-        val notif = NotificationCompat.Builder(this, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle("LM Store")
             .setContentText("Descargando $appName… $percent %")
             .setProgress(100, percent, indeterminate)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .build()
+        if (icon != null) builder.setLargeIcon(icon)
+        val notif = builder.build()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } else {
@@ -256,13 +270,14 @@ class DownloadService : Service() {
             this, req.pkg.hashCode(), installIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val notif: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle("${req.appName} descargada")
             .setContentText("Toca para instalar la versión ${req.version}.")
             .setContentIntent(pending)
             .setAutoCancel(true)
-            .build()
+        AppIconProvider.bitmapFor(this, req.pkg, req.appName)?.let { builder.setLargeIcon(it) }
+        val notif: Notification = builder.build()
         getSystemService(NotificationManager::class.java).notify(NOTIF_ID + 1, notif)
     }
 
@@ -277,26 +292,28 @@ class DownloadService : Service() {
             this, req.pkg.hashCode(), installIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val notif: Notification = NotificationCompat.Builder(this, Notifier.CHANNEL_ID)
+        val builder = NotificationCompat.Builder(this, Notifier.CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle("Actualización lista para instalar")
             .setContentText("${req.appName} ${req.version} ya se descargó. Toca para instalar.")
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setContentIntent(pending)
             .setAutoCancel(true)
-            .build()
+        AppIconProvider.bitmapFor(this, req.pkg, req.appName)?.let { builder.setLargeIcon(it) }
+        val notif: Notification = builder.build()
         getSystemService(NotificationManager::class.java)
             .notify(NOTIF_ID + 10 + (req.pkg.hashCode() and 0xFF), notif)
     }
 
     private fun notifyError(req: DownloadRequest) {
         ensureChannel()
-        val notif: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle("Descarga fallida")
             .setContentText("No se pudo descargar ${req.appName}. Abre LM Store para reintentar.")
             .setAutoCancel(true)
-            .build()
+        AppIconProvider.bitmapFor(this, req.pkg, req.appName)?.let { builder.setLargeIcon(it) }
+        val notif: Notification = builder.build()
         getSystemService(NotificationManager::class.java).notify(NOTIF_ID + 2, notif)
     }
 

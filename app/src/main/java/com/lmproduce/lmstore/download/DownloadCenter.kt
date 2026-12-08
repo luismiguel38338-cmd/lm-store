@@ -19,7 +19,9 @@ data class DownloadRequest(
     /** true si es una descarga automática en segundo plano (queda lista; NO abre el instalador). */
     val auto: Boolean = false,
     /** Nombre local único del archivo guardado (evita choques entre apps con el mismo nombre de APK). */
-    val localName: String = fileName
+    val localName: String = fileName,
+    /** Tamaño oficial del APK según el catálogo (0 si no se conoce): al terminar se verifica contra el archivo. */
+    val expectedSize: Long = 0
 )
 
 enum class Phase { EN_COLA, DESCARGANDO, VERIFICADO, LISTA_PARA_INSTALAR, COMPLETADO, ERROR, CANCELADO, ESPERANDO_WIFI }
@@ -91,7 +93,8 @@ object DownloadStarter {
                 appName = state.app.name,
                 version = info.version,
                 url = info.apkUrl,
-                fileName = info.apkName
+                fileName = info.apkName,
+                expectedSize = info.apkSize
             )
         )
         DownloadService.start(context)
@@ -155,7 +158,8 @@ object DownloadStarter {
                 url = info.apkUrl,
                 fileName = info.apkName,
                 auto = true,
-                localName = autoLocalName(state.app.pkg, info.version, info.apkName)
+                localName = autoLocalName(state.app.pkg, info.version, info.apkName),
+                expectedSize = info.apkSize
             )
         )
         DownloadService.start(context)
