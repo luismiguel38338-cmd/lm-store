@@ -25,6 +25,7 @@ object RemoteConfig {
 
     private const val PREFS = "control_remoto"
     private const val KEY_TIENDA = "tienda_json"
+    private const val KEY_MENSAJE_VISTO = "mensaje_visto"
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -65,8 +66,25 @@ object RemoteConfig {
         }
     }
 
-    private fun saveCache(context: Context, tiendaJson: String) {
+    /** Último mensaje del dueño que ya se avisó/mostró como visto ("" si ninguno). */
+    fun lastSeenMessage(context: Context): String = try {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_MENSAJE_VISTO, "") ?: ""
+    } catch (e: Exception) {
+        ""
+    }
+
+    /** Marca un mensaje del dueño como visto para no volver a avisarlo. */
+    fun markMessageSeen(context: Context, mensaje: String) {
         try {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit().putString(KEY_MENSAJE_VISTO, mensaje).apply()
+        } catch (e: Exception) {
+            // Sin caché de «visto» podría repetirse un aviso; no es crítico.
+        }
+    }
+
+    private fun saveCache(context: Context, tiendaJson: String) {        try {
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .edit().putString(KEY_TIENDA, tiendaJson).apply()
         } catch (e: Exception) {
