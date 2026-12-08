@@ -1,0 +1,30 @@
+name: Android CI — LM STORE
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+      - name: Configurar JDK 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+      - name: Caché de Gradle
+        uses: gradle/actions/setup-gradle@v4
+      - name: Permisos de gradlew
+        run: chmod +x ./gradlew
+      - name: Compilar APK (firmado con la llave fija de LM Store)
+        run: ./gradlew assembleDebug --stacktrace
+      - name: Subir APK como artefacto
+        uses: actions/upload-artifact@v4
+        with:
+          name: lm-store-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
