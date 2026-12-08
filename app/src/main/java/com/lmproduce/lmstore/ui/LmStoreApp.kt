@@ -173,6 +173,21 @@ fun LmStoreApp() {
     val currentRoute = backStack?.destination?.route
     val updatesCount = apps.count { it.action == AppUiState.Action.ACTUALIZAR }
 
+    // «Buscar actualizaciones ahora» de Ajustes: fuerza un refresco completo y
+    // deja el resultado («Estás al día» / «N actualizaciones») en la misma pantalla.
+    var checkRequested by remember { mutableStateOf(false) }
+    var checkResult by remember { mutableStateOf("") }
+    LaunchedEffect(loading) {
+        if (!loading && checkRequested) {
+            checkRequested = false
+            checkResult = when {
+                offlineNotice -> "Sin conexión: no se pudo comprobar en este momento."
+                updatesCount > 0 -> "Se encontró $updatesCount actualización(es) disponible(s) ✓"
+                else -> "Estás al día ✓ — no hay actualizaciones."
+            }
+        }
+    }
+
     // Control remoto del dueño: actualización obligatoria de la propia tienda.
     // Solo aparece si él activó «forzar», la versión instalada es menor que la
     // que él marcó y GitHub ya publicó una versión más nueva de la tienda.
@@ -281,7 +296,16 @@ fun LmStoreApp() {
                 )
             }
             composable("ajustes") {
-                SettingsScreen(settings = settings)
+                SettingsScreen(
+                    settings = settings,
+                    checkResult = checkResult,
+                    checking = loading,
+                    onCheckNow = {
+                        checkResult = ""
+                        checkRequested = true
+                        vm.refresh()
+                    }
+                )
             }
             composable("detalle/{pkg}") { entry ->
                 val pkg = entry.arguments?.getString("pkg")
