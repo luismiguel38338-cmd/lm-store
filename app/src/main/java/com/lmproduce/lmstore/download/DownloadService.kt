@@ -117,7 +117,7 @@ class DownloadService : Service() {
             return
         }
 
-        val file = File(apkDir(), req.fileName)
+        val file = File(apkDir(), req.localName)
         if (file.exists()) file.delete()
 
         startForegroundWith(progress.percent, req.appName, indeterminate = true)
@@ -176,13 +176,21 @@ class DownloadService : Service() {
                     phase = Phase.VERIFICADO, filePath = file.absolutePath
                 )
                 DownloadCenter.update(progress)
-                notifyFinished(req, file)
-                // Abrir el instalador del sistema (si el permiso está concedido).
-                if (Installer.canInstallPackages(this)) {
-                    try { startActivity(Installer.installIntent(this, file)) } catch (e: Exception) { /* queda la notificación */ }
+                if (req.auto) {
+                    // Descarga automática: queda LISTA y se avisa. NUNCA se abre el
+                    // instalador sola: Android exige el toque final del usuario.
+                    progress = progress.copy(phase = Phase.LISTA_PARA_INSTALAR)
+                    DownloadCenter.update(progress)
+                    notifyReady(req, file)
+                } else {
+                    notifyFinished(req, file)
+                    // Abrir el instalador del sistema (si el permiso está concedido).
+                    if (Installer.canInstallPackages(this)) {
+                        try { startActivity(Installer.installIntent(this, file)) } catch (e: Exception) { /* queda la notificación */ }
+                    }
+                    progress = progress.copy(phase = Phase.COMPLETADO)
+                    DownloadCenter.update(progress)
                 }
-                progress = progress.copy(phase = Phase.COMPLETADO)
-                DownloadCenter.update(progress)
             }
         } catch (e: CancelledException) {
             if (file.exists()) file.delete()
@@ -255,6 +263,25 @@ class DownloadService : Service() {
             .setAutoCancel(true)
             .build()
         getSystemService(NotificationManager::class.java).notify(NOTIF_ID + 1, notif)
+    }
+
+    /** Aviso de descarga automática terminada: el APK quedó listo; instalarlo es toque del usuario. */
+    private fun notifyReady(req: DownloadRequest, file: File) {
+        ensureChannel()
+        val installIntent = Installer.installIntent(this, file)
+        val pending = PendingIntent.getActivity(
+            this, req.pkg.hashCode(), installIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notif: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle("Actualización lista para instalar")
+            .setContentText("${req.appName} ${req.version} ya se descargó. Toca para instalar.")
+            .setContentIntent(pending)
+            .setAutoCancel(true)
+            .build()
+        getSystemService(NotificationManager::class.java)
+            .notify(NOTIF_ID + 10 + (req.pkg.hashCode() and 0xFF), notif)
     }
 
     private fun notifyError(req: DownloadRequest) {
