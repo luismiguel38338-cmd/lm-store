@@ -233,6 +233,7 @@ fun LmStoreApp() {
                     forcedState = forcedState,
                     forcedMessage = remote.mensaje,
                     forcedProgress = forcedState?.let { downloads[it.app.pkg] },
+                    sortOrder = settings.catalogSort,
                     onSearchClick = { navController.navigate("buscar") },
                     onInstall = ::onInstall,
                     onOpenApp = ::onOpenApp,
