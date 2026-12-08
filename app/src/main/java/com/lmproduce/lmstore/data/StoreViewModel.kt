@@ -45,6 +45,10 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
     private val _offlineNotice = MutableStateFlow(false)
     val offlineNotice: StateFlow<Boolean> = _offlineNotice.asStateFlow()
 
+    /** Control remoto del dueño (página web): mensaje y actualización forzada. */
+    private val _remoteConfig = MutableStateFlow(RemoteConfig.loadCached(application))
+    val remoteConfig: StateFlow<RemoteTiendaConfig> = _remoteConfig.asStateFlow()
+
     private var loadedOnce = false
 
     init {
@@ -78,6 +82,8 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
             _loading.value = true
             val previous = _apps.value.associateBy { it.app.pkg }
             val fetched = withContext(Dispatchers.IO) {
+                // En el mismo momento del refresco se consulta el control remoto del dueño.
+                _remoteConfig.value = RemoteConfig.fetch(getApplication())
                 CATALOG.map { app ->
                     async {
                         AppUiState(
