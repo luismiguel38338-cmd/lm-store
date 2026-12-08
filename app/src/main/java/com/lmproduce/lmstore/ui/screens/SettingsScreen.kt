@@ -49,6 +49,7 @@ import java.io.File
 fun SettingsScreen(settings: SettingsStore) {
     val context = LocalContext.current
     var autoCheck by remember { mutableStateOf(settings.autoCheck) }
+    var autoDownload by remember { mutableStateOf(settings.autoDownload) }
     var notify by remember { mutableStateOf(settings.notifyUpdates) }
     var wifiOnly by remember { mutableStateOf(settings.wifiOnly) }
     var canInstall by remember { mutableStateOf(Installer.canInstallPackages(context)) }
@@ -85,6 +86,15 @@ fun SettingsScreen(settings: SettingsStore) {
             autoCheck = checked
             settings.autoCheck = checked
             if (checked) UpdateCheckWorker.schedule(context) else UpdateCheckWorker.cancel(context)
+        }
+
+        SettingSwitch(
+            title = "Descargar actualizaciones automáticamente",
+            subtitle = "Se descargan solas y quedan listas. Android pide tu toque final para instalar",
+            checked = autoDownload
+        ) { checked ->
+            autoDownload = checked
+            settings.autoDownload = checked
         }
 
         SettingSwitch(

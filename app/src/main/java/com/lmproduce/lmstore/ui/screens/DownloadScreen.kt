@@ -84,7 +84,7 @@ fun DownloadScreen(
                     Phase.EN_COLA -> {
                         Text("En cola… tu descarga empezará enseguida.", color = LmMuted)
                     }
-                    Phase.DESCARGANDO, Phase.VERIFICADO, Phase.COMPLETADO -> {
+                    Phase.DESCARGANDO, Phase.VERIFICADO, Phase.COMPLETADO, Phase.LISTA_PARA_INSTALAR -> {
                         val p = progress
                         if (p.total > 0) {
                             LinearProgressIndicator(
@@ -133,7 +133,7 @@ fun DownloadScreen(
                     ) { Text("Seguir en segundo plano") }
                 }
             }
-            Phase.COMPLETADO -> {
+            Phase.COMPLETADO, Phase.LISTA_PARA_INSTALAR -> {
                 val path = progress.filePath
                 if (path != null) {
                     Button(
@@ -143,7 +143,11 @@ fun DownloadScreen(
                     ) { Text("INSTALAR", fontWeight = FontWeight.Bold) }
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        "Si no se abrió el instalador solo, toca INSTALAR.",
+                        if (progress.phase == Phase.LISTA_PARA_INSTALAR) {
+                            "La actualización se descargó sola y quedó lista. Toca INSTALAR: Android te pedirá el toque final."
+                        } else {
+                            "Si no se abrió el instalador solo, toca INSTALAR."
+                        },
                         color = LmMuted, fontSize = 13.sp
                     )
                 }
