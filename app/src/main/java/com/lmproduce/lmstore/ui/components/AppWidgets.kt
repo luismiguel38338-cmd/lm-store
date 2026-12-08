@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -44,6 +45,8 @@ import androidx.compose.ui.unit.sp
 import com.lmproduce.lmstore.data.AppUiState
 import com.lmproduce.lmstore.data.CatalogApp
 import com.lmproduce.lmstore.data.ReleaseState
+import com.lmproduce.lmstore.download.DownloadProgress
+import com.lmproduce.lmstore.download.Phase
 import com.lmproduce.lmstore.install.Installer
 import com.lmproduce.lmstore.ui.theme.LmCard
 import com.lmproduce.lmstore.ui.theme.LmMuted
@@ -243,4 +246,107 @@ fun formatDate(iso: String): String {
         val date = parser.parse(iso) ?: return iso
         SimpleDateFormat("d 'de' MMMM 'de' yyyy", Locale("es")).format(date)
     } catch (e: Exception) { iso }
+}
+
+/** Anuncio del dueño en Inicio: el mensaje que él escribe desde su Master Control. */
+@Composable
+fun OwnerMessageBanner(mensaje: String) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF3A0503)),
+        shape = RoundedCornerShape(12.dp)
+    ) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+            Text(
+                "📣 LM PRODUCE",
+                color = LmRedBright2, fontSize = 12.sp, fontWeight = FontWeight.Bold
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(mensaje, color = Color.White, fontSize = 14.sp)
+        }
+    }
+}
+
+/**
+ * Aviso NO descartable de actualización obligatoria de la propia tienda.
+ * Aparece cuando el dueño activa «forzar» en su panel y hay una versión
+ * más nueva publicada en GitHub. El botón usa el flujo normal de descarga:
+ * si el APK ya se descargó solo, instala el archivo; si no, lo descarga.
+ */
+@Composable
+fun ForcedStoreUpdateCard(
+    state: AppUiState,
+    mensaje: String,
+    progress: DownloadProgress?,
+    onInstall: (AppUiState) -> Unit,
+    onInstallFile: (AppUiState, String) -> Unit
+) {
+    val info = (state.release as? ReleaseState.Ok)?.info
+    val texto = mensaje.ifBlank {
+        if (info != null) {
+            "LM Produce publicó la versión ${info.version} de la tienda. " +
+                "Actualiza para seguir usando LM Store."
+        } else {
+            "LM Produce publicó una versión nueva de la tienda. Actualiza para seguir usando LM Store."
+        }
+    }
+    val listaPath = progress
+        ?.takeIf { it.phase == Phase.LISTA_PARA_INSTALAR }
+        ?.filePath
+    val descargando = progress != null &&
+        (progress.phase == Phase.EN_COLA || progress.phase == Phase.DESCARGANDO ||
+            progress.phase == Phase.ESPERANDO_WIFI)
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = LmRed),
+        shape = RoundedCornerShape(16.dp)
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                AppIconBox(state)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "Actualización obligatoria",
+                        color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp
+                    )
+                    if (info != null) {
+                        Text(
+                            "LM Store ${info.version} ya está disponible",
+                            color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(texto, color = Color.White, fontSize = 14.sp)
+            Spacer(Modifier.height(12.dp))
+            when {
+                listaPath != null -> Button(
+                    onClick = { onInstallFile(state, listaPath) },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color.White, contentColor = LmRed
+                    )
+                ) { Text("INSTALAR ACTUALIZACIÓN", fontWeight = FontWeight.Bold) }
+
+                descargando -> Text(
+                    if (progress != null && progress.phase == Phase.DESCARGANDO) {
+                        "Descargando la actualización… ${progress.percent}%"
+                    } else {
+                        "Descargando la actualización…"
+                    },
+                    color = Color.White, fontSize = 13.sp
+                )
+
+                else -> Button(
+                    onClick = { onInstall(state) },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color.White, contentColor = LmRed
+                    )
+                ) { Text("ACTUALIZAR", fontWeight = FontWeight.Bold) }
+            }
+        }
+    }
 }
