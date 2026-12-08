@@ -18,8 +18,7 @@ import com.lmproduce.lmstore.MainActivity
 import com.lmproduce.lmstore.R
 import com.lmproduce.lmstore.data.AppUiState
 import com.lmproduce.lmstore.data.CATALOG
-import com.lmproduce.lmstore.data.GITHUB_OWNER
-import com.lmproduce.lmstore.data.GitHubApi
+import com.lmproduce.lmstore.data.CatalogChannel
 import com.lmproduce.lmstore.data.ReleaseState
 import com.lmproduce.lmstore.data.RemoteConfig
 import com.lmproduce.lmstore.data.SettingsStore
@@ -51,8 +50,11 @@ class UpdateCheckWorker(context: Context, params: WorkerParameters) : CoroutineW
         }
 
         val updates = withContext(Dispatchers.IO) {
+            // Mismo camino que la pantalla principal: canal propio primero
+            // (una sola petición) y GitHub solo como respaldo por app.
+            val states = CatalogChannel.fetchStates()
             CATALOG.mapNotNull { app ->
-                val info = (GitHubApi.fetchLatest(GITHUB_OWNER, app.repo) as? ReleaseState.Ok)?.info
+                val info = (states[app.repo] as? ReleaseState.Ok)?.info
                     ?: return@mapNotNull null
                 val installed = try {
                     @Suppress("DEPRECATION")
