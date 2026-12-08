@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.lmproduce.lmstore.download.DownloadStarter
 import com.lmproduce.lmstore.download.NetworkUtils
+import com.lmproduce.lmstore.work.Notifier
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -28,6 +29,21 @@ data class AppUiState(
             return if (compareVersions(info.version, inst) > 0) Action.ACTUALIZAR else Action.ABRIR
         }
 }
+
+/** Ordena el catálogo según la preferencia guardada en Ajustes. */
+fun sortCatalogApps(states: List<AppUiState>, sortKey: String): List<AppUiState> =
+    when (sortKey) {
+        SettingsStore.SORT_NOMBRE ->
+            states.sortedBy { it.app.name.lowercase() }
+        SettingsStore.SORT_ACTUALIZACIONES ->
+            states.sortedByDescending {
+                if (it.action == AppUiState.Action.ACTUALIZAR) 1 else 0
+            }
+        else -> // Recientes: última publicación primero (la fecha ISO ordena como texto).
+            states.sortedByDescending {
+                (it.release as? ReleaseState.Ok)?.info?.publishedAt ?: ""
+            }
+    }
 
 class StoreViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -84,7 +100,10 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
             val previous = _apps.value.associateBy { it.app.pkg }
             val fetched = withContext(Dispatchers.IO) {
                 // En el mismo momento del refresco se consulta el control remoto del dueño.
-                _remoteConfig.value = RemoteConfig.fetch(getApplication())
+                val remoteCfg = RemoteConfig.fetch(getApplication())
+                _remoteConfig.value = remoteCfg
+                // Si el dueño publicó un mensaje nuevo, se avisa con sonido una sola vez.
+                Notifier.checkOwnerMessageNews(getApplication(), remoteCfg)
                 val states = CatalogChannel.fetchStates()
                 CATALOG.map { app ->
                     AppUiState(
