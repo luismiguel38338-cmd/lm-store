@@ -63,6 +63,7 @@ fun LmStoreApp() {
     val settings = remember { SettingsStore(context) }
     val apps by vm.apps.collectAsState()
     val loading by vm.loading.collectAsState()
+    val offlineNotice by vm.offlineNotice.collectAsState()
     val downloads by DownloadCenter.states.collectAsState()
     val navController = rememberNavController()
 
@@ -207,6 +208,7 @@ fun LmStoreApp() {
                 HomeScreen(
                     apps = apps,
                     loading = loading,
+                    offlineNotice = offlineNotice,
                     onSearchClick = { navController.navigate("buscar") },
                     onInstall = ::onInstall,
                     onOpenApp = ::onOpenApp,
@@ -226,11 +228,18 @@ fun LmStoreApp() {
             composable("actualizaciones") {
                 UpdatesScreen(
                     apps = apps,
+                    loading = loading,
+                    offlineNotice = offlineNotice,
+                    autoDownload = settings.autoDownload,
+                    downloads = downloads,
                     onInstall = ::onInstall,
                     onOpenApp = ::onOpenApp,
                     onOpenDetail = { navController.navigate("detalle/${it.app.pkg}") },
                     onRetry = { vm.refresh() },
+                    onInstallFile = { _, path -> onInstallFile(path) },
                     onUpdateAll = { list ->
+                        // Se queda en Actualizaciones para ver el avance de cada app;
+                        // las descargas corren en el servicio en segundo plano.
                         list.forEach { state ->
                             if (Installer.canInstallPackages(context)) {
                                 DownloadStarter.start(context, state)
@@ -240,7 +249,6 @@ fun LmStoreApp() {
                                 return@forEach
                             }
                         }
-                        list.firstOrNull()?.let { navigateToDownload(it.app.pkg) }
                     }
                 )
             }
@@ -251,12 +259,20 @@ fun LmStoreApp() {
                 val pkg = entry.arguments?.getString("pkg")
                 val state = apps.firstOrNull { it.app.pkg == pkg }
                 if (state != null) {
+                    val progreso = downloads[state.app.pkg]
+                    val listaPath = if (progreso?.phase == com.lmproduce.lmstore.download.Phase.LISTA_PARA_INSTALAR) {
+                        progreso.filePath
+                    } else {
+                        null
+                    }
                     DetailScreen(
                         state = state,
                         onBack = { navController.popBackStack() },
                         onInstall = ::onInstall,
                         onOpenApp = ::onOpenApp,
-                        onRetry = { vm.refresh() }
+                        onRetry = { vm.refresh() },
+                        readyFilePath = listaPath,
+                        onInstallFile = ::onInstallFile
                     )
                 }
             }
