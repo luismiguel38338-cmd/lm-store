@@ -1,12 +1,7 @@
 package com.lmproduce.lmstore.work
 
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
-import androidx.core.app.NotificationCompat
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -14,8 +9,6 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
-import com.lmproduce.lmstore.MainActivity
-import com.lmproduce.lmstore.R
 import com.lmproduce.lmstore.data.AppUiState
 import com.lmproduce.lmstore.data.CATALOG
 import com.lmproduce.lmstore.data.CatalogChannel
@@ -39,15 +32,17 @@ class UpdateCheckWorker(context: Context, params: WorkerParameters) : CoroutineW
         val settings = SettingsStore(applicationContext)
         if (!settings.autoCheck) return Result.success()
 
-        // Best effort: refresca el control remoto del dueño (mensaje / forzar)
-        // para que la tienda ya lo tenga guardado al abrirla. Nunca falla el trabajo.
-        withContext(Dispatchers.IO) {
+        // Control remoto del dueño: se refresca la copia guardada y, si trae
+        // un mensaje NUEVO, se avisa con sonido una sola vez. Nunca falla el trabajo.
+        val remote = withContext(Dispatchers.IO) {
             try {
                 RemoteConfig.fetch(applicationContext)
             } catch (e: Exception) {
                 // Sin conexión o JSON inválido: se conserva la copia guardada.
+                RemoteConfig.loadCached(applicationContext)
             }
         }
+        Notifier.checkOwnerMessageNews(applicationContext, remote)
 
         val updates = withContext(Dispatchers.IO) {
             // Mismo camino que la pantalla principal: canal propio primero
@@ -105,36 +100,13 @@ class UpdateCheckWorker(context: Context, params: WorkerParameters) : CoroutineW
         }
 
         // Si la descarga automática no va a avisar por su cuenta, se avisa como siempre.
-        if (!autoEnMarcha && settings.notifyUpdates) notify(updates.map { it.first.name })
+        if (!autoEnMarcha && settings.notifyUpdates) {
+            Notifier.notifyUpdates(applicationContext, updates.map { it.first.name })
+        }
         return Result.success()
     }
 
-    private fun notify(updates: List<String>) {
-        val ctx = applicationContext
-        val nm = ctx.getSystemService(NotificationManager::class.java)
-        if (nm.getNotificationChannel(CHANNEL_ID) == null) {
-            nm.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "Actualizaciones", NotificationManager.IMPORTANCE_DEFAULT)
-            )
-        }
-        val intent = Intent(ctx, MainActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        val pending = PendingIntent.getActivity(
-            ctx, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val notif = NotificationCompat.Builder(ctx, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("Actualizaciones en LM Store")
-            .setContentText("Hay novedades: ${updates.joinToString(", ")}")
-            .setContentIntent(pending)
-            .setAutoCancel(true)
-            .build()
-        nm.notify(NOTIF_ID, notif)
-    }
-
     companion object {
-        private const val CHANNEL_ID = "actualizaciones"
-        private const val NOTIF_ID = 2001
         private const val WORK_NAME = "chequeo_diario_lmstore"
 
         fun schedule(context: Context) {
