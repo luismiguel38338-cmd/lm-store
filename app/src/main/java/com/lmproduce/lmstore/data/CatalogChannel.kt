@@ -3,6 +3,8 @@ package com.lmproduce.lmstore.data
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /**
@@ -24,8 +26,9 @@ object CatalogChannel {
     const val CHANNEL_URL = "https://lanzamientos-lm-produce.vercel.app/api/catalogo"
 
     private val client = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(25, TimeUnit.SECONDS)
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(12, TimeUnit.SECONDS)
+        .callTimeout(20, TimeUnit.SECONDS)
         .build()
 
     /**
@@ -93,15 +96,42 @@ object CatalogChannel {
      * primero el canal (una sola petición para todo el catálogo) y, por cada
      * app que el canal no traiga, el respaldo de siempre contra GitHub.
      * Si el canal entero falla, todo sale de GitHub, como antes del canal.
+     * El respaldo se pide EN PARALELO: antes era app por app en fila y, con
+     * la red lenta, el catálogo podía tardar minutos en terminar de cargar.
      */
     fun fetchStates(): Map<String, ReleaseState> {
         val fromChannel = fetchAll()
         val out = mutableMapOf<String, ReleaseState>()
+        val missing = mutableListOf<String>()
         CATALOG.forEach { app ->
             val state = fromChannel?.get(app.repo)
-                ?: GitHubApi.fetchLatest(GITHUB_OWNER, app.repo)
-            out[app.repo] = state
+            if (state != null) out[app.repo] = state else missing.add(app.repo)
         }
+        if (missing.isNotEmpty()) out.putAll(fetchFromGitHub(missing))
         return out
+    }
+
+    /**
+     * Respaldo contra GitHub para varios repos A LA VEZ (máx. 4 en paralelo),
+     * con un tope global por repo para que ninguno bloquee a los demás.
+     * Llamada bloqueante: invocar desde un hilo de fondo (IO).
+     */
+    fun fetchFromGitHub(repos: List<String>): Map<String, ReleaseState> {
+        if (repos.isEmpty()) return emptyMap()
+        val pool = Executors.newFixedThreadPool(minOf(repos.size, 4))
+        return try {
+            val futures = repos.associateWith { repo ->
+                pool.submit(Callable { GitHubApi.fetchLatest(GITHUB_OWNER, repo) })
+            }
+            futures.mapValues { (_, future) ->
+                try {
+                    future.get(45, TimeUnit.SECONDS)
+                } catch (e: Exception) {
+                    ReleaseState.Error("Sin conexión. Revisa tu internet y toca Reintentar.")
+                }
+            }
+        } finally {
+            pool.shutdownNow()
+        }
     }
 }
