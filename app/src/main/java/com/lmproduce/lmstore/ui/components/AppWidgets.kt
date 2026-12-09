@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cable
 import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.FamilyRestroom
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.StickyNote2
@@ -61,6 +62,7 @@ fun appVisual(app: CatalogApp): Pair<Color, ImageVector> = when (app.pkg) {
     "com.lmproduce.cablelink" -> Color(0xFF1565C0) to Icons.Filled.Cable
     "com.lmproduce.stickersaudio" -> Color(0xFFF59E0B) to Icons.Filled.StickyNote2
     "com.aistudio.caraudio.vxpqtz" -> Color(0xFF37474F) to Icons.Filled.DirectionsCar
+    "com.lmproduce.lmfamilycontrol" -> Color(0xFF00897B) to Icons.Filled.FamilyRestroom
     else -> Color(0xFFE10600) to Icons.Filled.ShoppingBag
 }
 
