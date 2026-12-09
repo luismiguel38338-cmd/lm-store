@@ -94,6 +94,10 @@ object DownloadStarter {
                 version = info.version,
                 url = info.apkUrl,
                 fileName = info.apkName,
+                // Nombre local ÚNICO por app y versión: varios APK del catálogo
+                // se llaman igual en GitHub («app-debug.apk») y antes las
+                // descargas manuales se pisaban el mismo archivo entre sí.
+                localName = autoLocalName(state.app.pkg, info.version, info.apkName),
                 expectedSize = info.apkSize
             )
         )
@@ -111,16 +115,24 @@ object DownloadStarter {
         return base
     }
 
-    /** Archivo ya descargado y listo para instalar de esta versión exacta, o null. */
+    /**
+     * Archivo ya descargado y listo para instalar de esta versión exacta, o null.
+     * «Listo» exige el tamaño oficial completo: un archivo parcial (descarga
+     * interrumpida que se conserva para continuar luego) NUNCA cuenta como
+     * listo, porque el instalador lo rechazaría.
+     */
     fun readyFile(context: Context, state: AppUiState): File? {
         val info = (state.release as? ReleaseState.Ok)?.info ?: return null
+        fun completo(f: File?): Boolean =
+            f != null && f.exists() && f.length() > 0 &&
+                (info.apkSize <= 0L || f.length() == info.apkSize)
         val st = DownloadCenter.states.value[state.app.pkg]
         if (st != null && st.phase == Phase.LISTA_PARA_INSTALAR && st.version == info.version) {
             val f = st.filePath?.let { File(it) }
-            if (f != null && f.exists() && f.length() > 0) return f
+            if (completo(f)) return f
         }
         val f = File(apkDir(context), autoLocalName(state.app.pkg, info.version, info.apkName))
-        return if (f.exists() && f.length() > 0) f else null
+        return if (completo(f)) f else null
     }
 
     /**
