@@ -38,6 +38,9 @@ class DownloadService : Service() {
         private const val ACTION_CANCEL = "com.lmproduce.lmstore.CANCELAR"
         private const val EXTRA_PKG = "pkg"
 
+        /** Reintentos automáticos de una descarga antes de darla por fallida. */
+        private const val MAX_DOWNLOAD_ATTEMPTS = 3
+
         fun start(context: Context) {
             val intent = Intent(context, DownloadService::class.java).setAction(ACTION_START)
             ContextCompat.startForegroundService(context, intent)
@@ -52,7 +55,7 @@ class DownloadService : Service() {
     }
 
     private val client = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
+        .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .build()
 
@@ -120,29 +123,177 @@ class DownloadService : Service() {
         }
 
         val file = File(apkDir(), req.localName)
-        if (file.exists()) file.delete()
 
         // Icono grande de las notificaciones: el de la app que se está bajando.
         val iconBmp = AppIconProvider.bitmapFor(this, req.pkg, req.appName)
 
         startForegroundWith(progress.percent, req.appName, indeterminate = true, icon = iconBmp)
 
-        val request = Request.Builder().url(req.url).header("User-Agent", "LM-Store-Android").build()
-        val call = client.newCall(request)
+        try {
+            // Si el archivo de ESTA versión ya está completo en disco (la
+            // descarga terminó pero la app se cerró antes de instalar), no se
+            // baja otra vez: se va directo a verificar y ofrecer la instalación.
+            val yaCompleto = req.expectedSize > 0 && file.exists() && file.length() == req.expectedSize
+            progress = if (yaCompleto) {
+                progress.copy(percent = 100, downloaded = file.length(), total = file.length())
+            } else {
+                downloadWithRetries(req, file, iconBmp, progress)
+            }
+            // Verificación de integridad contra el tamaño oficial del catálogo:
+            // si no coincide, el archivo no es de fiar y se descarta (el catch
+            // lo borra y deja el estado en ERROR con su botón de reintento).
+            if (req.expectedSize > 0 && file.length() != req.expectedSize) {
+                throw Exception(
+                    "El archivo descargado no coincide con el tamaño oficial de la aplicación " +
+                        "(${file.length()} de ${req.expectedSize} bytes). Se borró por seguridad; toca Reintentar."
+                )
+            }
+            progress = progress.copy(
+                percent = 100, downloaded = file.length(),
+                total = maxOf(progress.total, file.length()),
+                phase = Phase.VERIFICADO, filePath = file.absolutePath
+            )
+            DownloadCenter.update(progress)
+            if (req.auto) {
+                // Descarga automática: queda LISTA y se avisa. NUNCA se abre el
+                // instalador sola: Android exige el toque final del usuario.
+                progress = progress.copy(phase = Phase.LISTA_PARA_INSTALAR)
+                DownloadCenter.update(progress)
+                notifyReady(req, file)
+            } else {
+                notifyFinished(req, file)
+                // Abrir el instalador del sistema (si el permiso está concedido).
+                if (Installer.canInstallPackages(this)) {
+                    try { startActivity(Installer.installIntent(this, file)) } catch (e: Exception) { /* queda la notificación */ }
+                }
+                progress = progress.copy(phase = Phase.COMPLETADO)
+                DownloadCenter.update(progress)
+            }
+        } catch (e: CancelledException) {
+            if (file.exists()) file.delete()
+            DownloadCenter.update(progress.copy(phase = Phase.CANCELADO, error = null))
+            cancelNotification()
+        } catch (e: Exception) {
+            if (DownloadCenter.isCancelRequested(req.pkg)) {
+                if (file.exists()) file.delete()
+                DownloadCenter.update(progress.copy(phase = Phase.CANCELADO, error = null))
+                cancelNotification()
+            } else if (e.message?.contains("no coincide con el tamaño oficial") == true) {
+                // Integridad fallida: ese archivo no sirve ni como parcial.
+                if (file.exists()) file.delete()
+                DownloadCenter.update(
+                    progress.copy(phase = Phase.ERROR, error = e.message)
+                )
+                notifyError(req)
+            } else {
+                // Fallo de red: el archivo parcial SE CONSERVA. Al reintentar,
+                // la descarga continúa donde quedó (HTTP Range) en vez de
+                // empezar de cero: nadie tiene que desinstalar nada.
+                DownloadCenter.update(
+                    progress.copy(
+                        phase = Phase.ERROR,
+                        error = (e.message ?: "La descarga falló. Inténtalo de nuevo.") +
+                            " Lo ya descargado se conserva: al reintentar se continúa donde quedó."
+                    )
+                )
+                notifyError(req)
+            }
+        } finally {
+            currentCall = null
+            currentPkg = null
+            DownloadCenter.clearCancel(req.pkg)
+        }
+    }
+
+    /**
+     * Descarga con reintentos automáticos: si la red se corta a mitad de
+     * camino (lo típico en datos móviles), se reintenta hasta
+     * [MAX_DOWNLOAD_ATTEMPTS] veces sin que el usuario toque nada, y cada
+     * reintento CONTINÚA desde los bytes ya bajados. Devuelve el progreso al
+     * terminar la bajada; la verificación de integridad la hace quien llama.
+     */
+    private fun downloadWithRetries(
+        req: DownloadRequest,
+        file: File,
+        iconBmp: Bitmap?,
+        initial: DownloadProgress
+    ): DownloadProgress {
+        var progress = initial
+        var lastError: Exception? = null
+        for (attempt in 1..MAX_DOWNLOAD_ATTEMPTS) {
+            if (DownloadCenter.isCancelRequested(req.pkg)) throw CancelledException()
+            try {
+                return downloadAttempt(req, file, iconBmp, progress)
+            } catch (e: CancelledException) {
+                throw e
+            } catch (e: Exception) {
+                if (DownloadCenter.isCancelRequested(req.pkg)) throw CancelledException()
+                lastError = e
+                if (attempt < MAX_DOWNLOAD_ATTEMPTS) {
+                    // Espera breve entre reintentos (2 s, luego 5 s), atenta a la cancelación.
+                    val waitMs = if (attempt == 1) 2_000L else 5_000L
+                    var waited = 0L
+                    while (waited < waitMs) {
+                        if (DownloadCenter.isCancelRequested(req.pkg)) throw CancelledException()
+                        Thread.sleep(200)
+                        waited += 200
+                    }
+                    // El progreso conserva los bytes ya bajados: se ve que se retoma, no que se empieza.
+                    progress = progress.copy(bytesPerSec = 0)
+                    DownloadCenter.update(progress)
+                }
+            }
+        }
+        throw lastError ?: Exception("La descarga falló. Inténtalo de nuevo.")
+    }
+
+    /**
+     * Un intento de descarga. Si ya hay un archivo parcial de esta versión, se
+     * pide al servidor continuar desde ahí (Range); si el servidor no lo
+     * acepta (responde 200), se empieza de cero dentro del mismo intento. Un
+     * parcial más grande que el tamaño oficial es corrupto y se descarta solo.
+     */
+    private fun downloadAttempt(
+        req: DownloadRequest,
+        file: File,
+        iconBmp: Bitmap?,
+        initial: DownloadProgress
+    ): DownloadProgress {
+        var progress = initial
+        var parcial = if (file.exists()) file.length() else 0L
+        if (req.expectedSize > 0 && parcial > req.expectedSize) {
+            file.delete()
+            parcial = 0L
+        }
+        val builder = Request.Builder().url(req.url).header("User-Agent", "LM-Store-Android")
+        if (parcial > 0) builder.header("Range", "bytes=$parcial-")
+        val call = client.newCall(builder.build())
         currentCall = call
         currentPkg = req.pkg
-
         try {
             call.execute().use { resp ->
+                if (resp.code == 416) {
+                    // El servidor dice que el parcial ya no sirve: se descarta
+                    // y el siguiente reintento baja desde cero.
+                    file.delete()
+                    throw Exception("El archivo parcial ya no servía y se descartó.")
+                }
                 if (!resp.isSuccessful) throw Exception("GitHub respondió ${resp.code} al descargar.")
                 val body = resp.body ?: throw Exception("Descarga vacía.")
-                val total = body.contentLength()
-                progress = progress.copy(total = if (total > 0) total else 0)
+                val continua = resp.code == 206 && parcial > 0
+                val contentLen = body.contentLength()
+                val total = when {
+                    continua && contentLen > 0 -> parcial + contentLen
+                    contentLen > 0 -> contentLen
+                    req.expectedSize > 0 -> req.expectedSize
+                    else -> 0L
+                }
+                progress = progress.copy(total = if (total > 0) total else progress.total)
                 val input = body.byteStream()
-                FileOutputStream(file).use { out ->
+                FileOutputStream(file, continua).use { out ->
                     val buffer = ByteArray(64 * 1024)
-                    var downloaded = 0L
-                    var lastBytes = 0L
+                    var downloaded = if (continua) parcial else 0L
+                    var lastBytes = downloaded
                     var lastTime = System.currentTimeMillis()
                     var lastUi = 0L
                     while (true) {
@@ -175,60 +326,15 @@ class DownloadService : Service() {
                 if (total > 0 && file.length() != total) {
                     throw Exception("La descarga quedó incompleta (${file.length()} de $total bytes).")
                 }
-                // Verificación de integridad contra el tamaño oficial del catálogo:
-                // si no coincide, el archivo no es de fiar y se descarta (el catch
-                // lo borra y deja el estado en ERROR con su botón de reintento).
-                if (req.expectedSize > 0 && file.length() != req.expectedSize) {
-                    throw Exception(
-                        "El archivo descargado no coincide con el tamaño oficial de la aplicación " +
-                            "(${file.length()} de ${req.expectedSize} bytes). Se borró por seguridad; toca Reintentar."
-                    )
-                }
-                progress = progress.copy(
+                return progress.copy(
                     percent = 100, downloaded = file.length(),
                     total = if (total > 0) total else file.length(),
-                    phase = Phase.VERIFICADO, filePath = file.absolutePath
+                    phase = Phase.DESCARGANDO
                 )
-                DownloadCenter.update(progress)
-                if (req.auto) {
-                    // Descarga automática: queda LISTA y se avisa. NUNCA se abre el
-                    // instalador sola: Android exige el toque final del usuario.
-                    progress = progress.copy(phase = Phase.LISTA_PARA_INSTALAR)
-                    DownloadCenter.update(progress)
-                    notifyReady(req, file)
-                } else {
-                    notifyFinished(req, file)
-                    // Abrir el instalador del sistema (si el permiso está concedido).
-                    if (Installer.canInstallPackages(this)) {
-                        try { startActivity(Installer.installIntent(this, file)) } catch (e: Exception) { /* queda la notificación */ }
-                    }
-                    progress = progress.copy(phase = Phase.COMPLETADO)
-                    DownloadCenter.update(progress)
-                }
-            }
-        } catch (e: CancelledException) {
-            if (file.exists()) file.delete()
-            DownloadCenter.update(progress.copy(phase = Phase.CANCELADO, error = null))
-            cancelNotification()
-        } catch (e: Exception) {
-            if (DownloadCenter.isCancelRequested(req.pkg)) {
-                if (file.exists()) file.delete()
-                DownloadCenter.update(progress.copy(phase = Phase.CANCELADO, error = null))
-                cancelNotification()
-            } else {
-                if (file.exists()) file.delete()
-                DownloadCenter.update(
-                    progress.copy(
-                        phase = Phase.ERROR,
-                        error = e.message ?: "La descarga falló. Inténtalo de nuevo."
-                    )
-                )
-                notifyError(req)
             }
         } finally {
             currentCall = null
             currentPkg = null
-            DownloadCenter.clearCancel(req.pkg)
         }
     }
 
