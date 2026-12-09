@@ -38,6 +38,8 @@ import com.lmproduce.lmstore.ui.components.AppIconBox
 import com.lmproduce.lmstore.ui.components.AppRow
 import com.lmproduce.lmstore.ui.components.ForcedStoreUpdateCard
 import com.lmproduce.lmstore.ui.components.StateButton
+import com.lmproduce.lmstore.ui.components.formatSize
+import com.lmproduce.lmstore.ui.components.formatSpeed
 import com.lmproduce.lmstore.ui.theme.LmCard
 import com.lmproduce.lmstore.ui.theme.LmMuted
 import com.lmproduce.lmstore.ui.theme.LmRed
@@ -234,7 +236,8 @@ fun UpdatesScreen(
 /** Texto de estado de una descarga en curso para la fila de la app. */
 private fun downloadStatusText(p: DownloadProgress): String = when (p.phase) {
     Phase.EN_COLA -> "Esperando…"
-    Phase.DESCARGANDO -> "Descargando… ${p.percent}%"
+    Phase.DESCARGANDO ->
+        "Descargando… ${p.percent}% · ${formatSize(p.downloaded)} de ${formatSize(p.total)}${formatSpeed(p.bytesPerSec)}"
     Phase.ESPERANDO_WIFI -> "Esperando Wi-Fi…"
     Phase.VERIFICADO -> "Verificado, instalando…"
     Phase.LISTA_PARA_INSTALAR -> "Lista para instalar ✓ — ya descargada, toca INSTALAR ACTUALIZACIÓN"
