@@ -78,7 +78,8 @@ class UpdateCheckWorker(context: Context, params: WorkerParameters) : CoroutineW
                                 url = info.apkUrl,
                                 fileName = info.apkName,
                                 auto = true,
-                                localName = DownloadStarter.autoLocalName(app.pkg, info.version, info.apkName)
+                                localName = DownloadStarter.autoLocalName(app.pkg, info.version, info.apkName),
+                                expectedSize = info.apkSize
                             )
                         )
                         algunaEncolada = true
