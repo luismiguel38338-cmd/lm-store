@@ -28,8 +28,9 @@ object RemoteConfig {
     private const val KEY_MENSAJE_VISTO = "mensaje_visto"
 
     private val client = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(10, TimeUnit.SECONDS)
+        .callTimeout(15, TimeUnit.SECONDS)
         .build()
 
     /** Última copia buena guardada en el teléfono (o los valores por defecto). */
