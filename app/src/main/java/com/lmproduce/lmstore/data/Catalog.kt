@@ -101,5 +101,21 @@ val CATALOG: List<CatalogApp> = listOf(
             "descargar las actualizaciones sola para dejarlas listas (Android siempre te pedirá " +
             "el toque final para instalar) y también se actualiza a sí misma.",
         screenshots = listOf(R.drawable.shot_lmstore_1, R.drawable.shot_lmstore_2, R.drawable.shot_lmstore_3)
+    ),
+    CatalogApp(
+        name = "LM Control Familiar",
+        repo = "lm-control-familiar",
+        pkg = "com.lmproduce.lmfamilycontrol",
+        category = "Familia",
+        description = "Control parental y sincronización de dos dispositivos con inicio de sesión de Google, estilo Family Link.",
+        longDescription = "LM Control Familiar sincroniza el dispositivo del padre o la madre con " +
+            "el dispositivo supervisado mediante la cuenta de Google y un código de " +
+            "emparejamiento. Su panel muestra los dispositivos enlazados y su última conexión.\n\n" +
+            "La supervisión es transparente: el equipo supervisado siempre sabe que está " +
+            "supervisado. Los bloqueos de aplicaciones se activan con la supervisión de Android " +
+            "en el equipo supervisado, y la cámara solo se abre con aviso y el toque de permitir " +
+            "en ese mismo equipo.\n\n" +
+            "Versión beta 0.1.0.",
+        screenshots = emptyList()
     )
 )
