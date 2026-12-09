@@ -22,6 +22,7 @@ object AppIconProvider {
         "com.lmproduce.cablelink" -> 0xFF1565C0.toInt()
         "com.lmproduce.stickersaudio" -> 0xFFF59E0B.toInt()
         "com.aistudio.caraudio.vxpqtz" -> 0xFF37474F.toInt()
+        "com.lmproduce.lmfamilycontrol" -> 0xFF00897B.toInt()
         else -> 0xFFE10600.toInt()
     }
 
