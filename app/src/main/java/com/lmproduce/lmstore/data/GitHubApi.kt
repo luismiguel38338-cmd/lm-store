@@ -33,8 +33,9 @@ sealed interface ReleaseState {
 /** Consulta la API pública de GitHub. Sin datos inventados: cada fallo se devuelve como estado. */
 object GitHubApi {
     private val client = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(12, TimeUnit.SECONDS)
+        .callTimeout(25, TimeUnit.SECONDS)
         .build()
 
     fun fetchLatest(owner: String, repo: String): ReleaseState {
@@ -104,7 +105,7 @@ object GitHubApi {
         return ReleaseState.NoApk
     }
 
-    private const val RETRY_DELAY_MS = 2_000L
+    private const val RETRY_DELAY_MS = 1_500L
 }
 
 /** Compara versiones tipo "1.3.0" / "v1.3.0". Devuelve >0 si a>b, 0 si iguales, <0 si a<b. */
