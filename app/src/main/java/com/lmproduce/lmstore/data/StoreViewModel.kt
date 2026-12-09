@@ -8,6 +8,8 @@ import com.lmproduce.lmstore.download.DownloadStarter
 import com.lmproduce.lmstore.download.NetworkUtils
 import com.lmproduce.lmstore.work.Notifier
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -65,6 +67,9 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
 
     private var loadedOnce = false
 
+    /** Marca del último refresco que trajo datos buenos (para reutilizar <60 s). */
+    private var lastRefreshOkMs = 0L
+
     init {
         // Mostrar enseguida la última información guardada, sin esperar a la red.
         val cached = cache.load()
@@ -91,56 +96,104 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * Recarga el catálogo: primero el canal propio de la página (una sola
-     * petición para todas las apps) y GitHub solo como respaldo por app.
+     * Recarga el catálogo en DOS FASES para que los botones ACTUALIZAR salgan
+     * enseguida: primero el canal propio de la página (una sola petición para
+     * todas las apps, en paralelo con el control remoto) y se publica en
+     * cuanto llega; solo las apps que el canal no traiga esperan al respaldo
+     * de GitHub, que también se pide en paralelo.
+     *
+     * [force] = true (toque del usuario: deslizar para refrescar, Reintentar,
+     * «Buscar actualizaciones ahora») siempre va a la red. Con force = false
+     * (chequeo automático al abrir) se reutiliza el catálogo si el último
+     * refresco bueno tiene menos de 60 s. Si ya hay un refresco en curso, la
+     * llamada se ignora: antes se apilaban refrescos completos y todo tardaba
+     * el doble.
      */
-    fun refresh() {
+    fun refresh(force: Boolean = true) {
+        if (_loading.value) return
+        if (!force && System.currentTimeMillis() - lastRefreshOkMs < FRESH_MS) {
+            loadedOnce = true
+            return
+        }
         viewModelScope.launch {
             _loading.value = true
             val previous = _apps.value.associateBy { it.app.pkg }
-            val fetched = withContext(Dispatchers.IO) {
-                // En el mismo momento del refresco se consulta el control remoto del dueño.
-                val remoteCfg = RemoteConfig.fetch(getApplication())
-                _remoteConfig.value = remoteCfg
-                // Si el dueño publicó un mensaje nuevo, se avisa con sonido una sola vez.
-                Notifier.checkOwnerMessageNews(getApplication(), remoteCfg)
-                val states = CatalogChannel.fetchStates()
-                CATALOG.map { app ->
-                    AppUiState(
-                        app = app,
-                        release = states[app.repo]
-                            ?: ReleaseState.Error("Sin conexión. Revisa tu internet y toca Reintentar."),
-                        installedVersion = installedVersion(app.pkg)
-                    )
+            // Fase 1: control remoto y canal a la vez; el canal manda.
+            val fromChannel = withContext(Dispatchers.IO) {
+                coroutineScope {
+                    val remoteD = async {
+                        val remoteCfg = RemoteConfig.fetch(getApplication())
+                        _remoteConfig.value = remoteCfg
+                        // Si el dueño publicó un mensaje nuevo, se avisa con sonido una sola vez.
+                        Notifier.checkOwnerMessageNews(getApplication(), remoteCfg)
+                    }
+                    val channelD = async { CatalogChannel.fetchAll() }
+                    remoteD.await()
+                    channelD.await()
                 }
             }
-            val anyOk = fetched.any { it.release is ReleaseState.Ok }
-            // Si una app falla pero ya teníamos datos buenos (red o caché), se conservan.
-            val merged = fetched.map { f ->
-                val prev = previous[f.app.pkg]
-                if (f.release is ReleaseState.Error && prev?.release is ReleaseState.Ok) {
-                    f.copy(release = prev.release)
-                } else {
-                    f
+            var merged: List<AppUiState>
+            if (fromChannel != null) {
+                merged = applyStates(fromChannel, previous)
+                // Fase 2: solo lo que el canal no trajo, GitHub en paralelo.
+                val missing = CATALOG.filter { fromChannel[it.repo] == null }.map { it.repo }
+                if (missing.isNotEmpty()) {
+                    val gh = withContext(Dispatchers.IO) { CatalogChannel.fetchFromGitHub(missing) }
+                    merged = applyStates(gh, _apps.value.associateBy { it.app.pkg })
                 }
+            } else {
+                // El canal entero falló: todo sale de GitHub, en paralelo.
+                val gh = withContext(Dispatchers.IO) {
+                    CatalogChannel.fetchFromGitHub(CATALOG.map { it.repo })
+                }
+                merged = applyStates(gh, previous)
             }
-            _apps.value = merged
-            val okInfos = merged.mapNotNull { s ->
-                (s.release as? ReleaseState.Ok)?.let { s.app.repo to it.info }
-            }.toMap()
-            // La caché solo se renueva cuando llegó información fresca de verdad:
-            // así su marca de tiempo refleja la antigüedad real de los datos.
-            if (anyOk) cache.save(okInfos)
+            val anyOk = merged.any { it.release is ReleaseState.Ok }
+            if (anyOk) lastRefreshOkMs = System.currentTimeMillis()
             // Aviso «sin conexión» solo si fallaron AMBAS fuentes (canal y
             // GitHub) y no hay datos guardados recientes que mostrar en silencio.
             val savedAt = cache.savedAt()
             val cacheStale = savedAt == 0L ||
                 System.currentTimeMillis() - savedAt > OFFLINE_STALE_MS
-            _offlineNotice.value = !anyOk && (okInfos.isEmpty() || cacheStale)
+            val okInfosEmpty = merged.none { it.release is ReleaseState.Ok }
+            _offlineNotice.value = !anyOk && (okInfosEmpty || cacheStale)
             _loading.value = false
             loadedOnce = true
             maybeAutoDownload(merged)
         }
+    }
+
+    /**
+     * Publica un lote de estados: las apps sin dato nuevo conservan el estado
+     * anterior (o quedan en espera si nunca cargaron), un Error nunca pisa un
+     * dato bueno ya visible, y la caché en disco se renueva mezclando lo nuevo
+     * con lo ya guardado (publicar por fases nunca borra apps de la caché).
+     */
+    private fun applyStates(
+        states: Map<String, ReleaseState>,
+        previous: Map<String, AppUiState>
+    ): List<AppUiState> {
+        val built = CATALOG.map { app ->
+            AppUiState(
+                app = app,
+                release = states[app.repo] ?: previous[app.pkg]?.release ?: ReleaseState.Idle,
+                installedVersion = installedVersion(app.pkg)
+            )
+        }
+        val merged = built.map { f ->
+            val prev = previous[f.app.pkg]
+            if (f.release is ReleaseState.Error && prev?.release is ReleaseState.Ok) {
+                f.copy(release = prev.release)
+            } else {
+                f
+            }
+        }
+        _apps.value = merged
+        val okInfos = merged.mapNotNull { s ->
+            (s.release as? ReleaseState.Ok)?.let { s.app.repo to it.info }
+        }.toMap()
+        if (okInfos.isNotEmpty()) cache.save(cache.load() + okInfos)
+        return merged
     }
 
     /**
@@ -163,7 +216,7 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun maybeInitialLoad(autoCheck: Boolean) {
-        if (!loadedOnce && autoCheck) refresh()
+        if (!loadedOnce && autoCheck) refresh(force = false)
     }
 
     val updatesCount: Int
@@ -172,5 +225,8 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
     private companion object {
         /** Pasadas 24 h sin un refresco bueno, la caché ya cuenta como vieja. */
         const val OFFLINE_STALE_MS = 24 * 60 * 60 * 1000L
+
+        /** Un refresco bueno de hace menos de 60 s se reutiliza en chequeos automáticos. */
+        const val FRESH_MS = 60_000L
     }
 }
